@@ -1,0 +1,35 @@
+name: Scripts
+
+# Tests for the release-policy scripts in .github/scripts (which tags a release
+# gets, and what the weekly policy bump proposes). No Docker, no registries.
+on:
+  push:
+    branches: [ "master" ]
+    paths:
+      - '.github/scripts/**'
+      - '.github/clickhouse-policy.env'
+      - '.github/workflows/scripts-test.yml'
+  pull_request:
+    paths:
+      - '.github/scripts/**'
+      - '.github/clickhouse-policy.env'
+      - '.github/workflows/scripts-test.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: shellcheck
+        run: shellcheck -x .github/scripts/*.sh
+
+      - name: resolve-version tests
+        run: bash .github/scripts/resolve-version_test.sh
+
+      - name: clickhouse-policy tests
+        run: bash .github/scripts/clickhouse-policy_test.sh

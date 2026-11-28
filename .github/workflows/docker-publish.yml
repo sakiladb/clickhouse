@@ -50,13 +50,8 @@ env:
   # name. Manual runs, branch pushes and PRs (incl. Dependabot/fork PRs with no
   # registry secrets) are always build-only.
   IS_RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-  # The newest ClickHouse release (YY.M): the single source of truth for which
-  # release gets the `latest` tag, and what branch pushes / PRs build. Bump this
-  # when releasing a new newest ClickHouse. For the `latest` decision a release
-  # reads this value from the default branch at run time, not from the tagged
-  # commit (see the "Determine ClickHouse version" step).
-  LATEST_VERSION: "26.10"
-
+  # Which releases are published, and which one is newest, is not set here: see
+  # LATEST_VERSION and LTS_VERSIONS in .github/clickhouse-policy.env.
 
 # Third-party actions are SHA-pinned (with version comment) to defend
 # against tag-move attacks on a compromised action repo. GitHub-owned
@@ -87,10 +82,14 @@ jobs:
       # input only applies to build-only runs. (The Dockerfile additionally fails
       # the build if the server inside does not report this version.)
       #
-      # `latest` goes to a release only if its version equals LATEST_VERSION *as
-      # currently set on the default branch*. Reading it from the tagged commit
-      # would let a re-run of an older release (whose workflow still names itself
-      # as newest) move `latest` backwards. Fails closed if it can't be read.
+      # On a release the script reads .github/clickhouse-policy.env from the
+      # default branch (not from the tagged commit, whose copy goes stale) and:
+      #   - fails the release, before anything is built or pushed, unless the
+      #     version is LATEST_VERSION or one of LTS_VERSIONS
+      #   - is_latest: the version equals LATEST_VERSION
+      #   - year_tag:  the version is the newest LTS of its year (26.8 -> 26)
+      # It fails closed if the policy can't be read. Build-only runs get neither
+      # tag and may build any version. Logic and tests: .github/scripts/.
       - name: Determine ClickHouse version
         id: chver
         env:
@@ -99,36 +98,7 @@ jobs:
           INPUT_VERSION: ${{ github.event.inputs.ch_version }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [ "$IS_RELEASE" != "true" ] && [ -n "$INPUT_VERSION" ]; then
-            version="$INPUT_VERSION"
-          elif [ "$REF_TYPE" = "tag" ]; then
-            version="${REF_NAME#v}"   # v25.8.1 -> 25.8.1
-            version="${version%.*}"   # 25.8.1  -> 25.8
-          else
-            version="$LATEST_VERSION"
-          fi
-          # Validate: must be YY.M, digits only (guards against bad input / injection).
-          if ! printf '%s' "$version" | grep -Eqx '[0-9]+\.[0-9]+'; then
-            echo "::error::invalid ClickHouse version: '$version' (expected YY.M, e.g. 25.8)"
-            exit 1
-          fi
-          is_latest=false
-          if [ "$IS_RELEASE" = "true" ]; then
-            current_latest="$(gh api "repos/${GITHUB_REPOSITORY}/contents/.github/workflows/docker-publish.yml?ref=${DEFAULT_BRANCH}" \
-              -H "Accept: application/vnd.github.raw" \
-              | sed -n 's/^  LATEST_VERSION: *"\([0-9][0-9]*\.[0-9][0-9]*\)".*$/\1/p')"
-            if [ -z "$current_latest" ]; then
-              echo "::error::could not read LATEST_VERSION from ${DEFAULT_BRANCH}"
-              exit 1
-            fi
-            echo "Newest ClickHouse per ${DEFAULT_BRANCH}: ${current_latest}"
-            if [ "$version" = "$current_latest" ]; then is_latest=true; fi
-          fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "is_latest=${is_latest}" >> "$GITHUB_OUTPUT"
-          echo "Building ClickHouse version: ${version} (release: ${IS_RELEASE}, latest: ${is_latest})"
+        run: bash .github/scripts/resolve-version.sh >> "$GITHUB_OUTPUT"
 
       # Install the cosign tool except on PR
       # https://github.com/sigstore/cosign-installer
@@ -173,7 +143,8 @@ jobs:
             ${{ env.REGISTRY_DOCKERHUB }}/${{ env.IMAGE_NAME }}
             ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}
           # Never auto-assign `latest`; emit it explicitly below only for the
-          # newest release. This keeps `latest` stable regardless of tag-push order.
+          # newest release, and the year tag (`26`) only for that year's newest
+          # LTS. Both are decided by the version step from the default branch.
           flavor: |
             latest=false
           # The Docker tag is the ClickHouse release, YY.M (v25.8.1 -> 25.8).
@@ -182,6 +153,7 @@ jobs:
             type=ref,event=pr
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ steps.chver.outputs.is_latest == 'true' }}
+            type=raw,value=${{ steps.chver.outputs.year_tag }},enable=${{ steps.chver.outputs.year_tag != '' }}
       # Build and push Docker image with Buildx (don't push on PR)
       # https://github.com/docker/build-push-action
       - name: Build and push Docker image
