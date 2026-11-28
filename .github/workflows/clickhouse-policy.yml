@@ -1,0 +1,104 @@
+name: ClickHouse policy
+
+# Once a week, compare .github/clickhouse-policy.env with upstream ClickHouse's
+# releases. If upstream has a newer release or a new LTS, open (or update) one
+# pull request, on a fixed branch, that bumps LATEST_VERSION, LTS_VERSIONS and
+# the Dockerfile's default. It never publishes: publishing takes a human
+# pushing a release tag after merging (the PR lists the commands).
+on:
+  schedule:
+    - cron: '0 12 * * 1'  # Mondays, 12:00 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  BRANCH: bot/clickhouse-policy
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # push the bump branch
+      pull-requests: write   # open / update the pull request
+      actions: write         # start the Docker workflow's build-only run on the branch
+    steps:
+      # Always work from the default branch, whatever ref a manual run names.
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Compare with upstream
+        id: policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY_FILE: ${{ runner.temp }}/pr-body.md
+        run: bash .github/scripts/clickhouse-policy.sh --apply >> "$GITHUB_OUTPUT"
+
+      # The bump only touches the policy file and the Dockerfile. GITHUB_TOKEN
+      # may not push changes to .github/workflows/, which is why the policy
+      # lives outside it.
+      - name: Push the bump branch
+        if: ${{ steps.policy.outputs.changed == 'true' }}
+        env:
+          TITLE: ${{ steps.policy.outputs.title }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "$TITLE"
+          # Skip the push if the branch already holds exactly this tree (same
+          # proposal, default branch unchanged): keeps the existing commit and
+          # its build check.
+          if git fetch origin "$BRANCH" 2>/dev/null && git diff --quiet FETCH_HEAD HEAD; then
+            echo "Branch ${BRANCH} is already up to date."
+          else
+            git push --force origin "$BRANCH"
+          fi
+
+      - name: Open or update the pull request
+        if: ${{ steps.policy.outputs.changed == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.policy.outputs.title }}
+          BODY_FILE: ${{ runner.temp }}/pr-body.md
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          number="$(gh pr list --head "$BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$TITLE" --body-file "$BODY_FILE"
+          else
+            gh pr create --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$BODY_FILE"
+          fi
+
+      # A pull request opened with GITHUB_TOKEN doesn't trigger other
+      # workflows, so the Docker build wouldn't run on it. workflow_dispatch is
+      # the exception: GITHUB_TOKEN may start one. A manual run of the Docker
+      # workflow is build-only by construction (IS_RELEASE is false) and, with
+      # no ch_version input, builds the branch's LATEST_VERSION. The run is on
+      # the branch's head commit, so it shows under the pull request's checks.
+      #
+      # It is started whenever the branch's head commit has no Docker run yet,
+      # not only when this run pushed it: if an earlier run pushed the branch
+      # and then failed before getting here, this run makes up for it.
+      - name: Start the Docker build check
+        if: ${{ steps.policy.outputs.changed == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="$(git ls-remote origin "refs/heads/${BRANCH}" | cut -f1)"
+          [ -n "$sha" ] || { echo "::error::branch ${BRANCH} not found on origin"; exit 1; }
+          runs="$(gh run list --workflow docker-publish.yml --commit "$sha" --json databaseId --jq length)"
+          if [ "$runs" -eq 0 ]; then
+            gh workflow run docker-publish.yml --ref "$BRANCH"
+          else
+            echo "Commit ${sha} already has a Docker run."
+          fi

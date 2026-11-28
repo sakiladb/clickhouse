@@ -4,8 +4,9 @@
 # ClickHouse release to build, as YY.M (e.g. 26.10, 25.8). The CI release
 # workflow overrides this per release, deriving it from the git tag (e.g.
 # v25.8.0 -> 25.8). The default is the newest release, for convenient local
-# `docker build`.
-ARG CH_VERSION=26.10
+# `docker build`; it follows LATEST_VERSION in .github/clickhouse-policy.env
+# (the weekly policy workflow bumps both, so keep this line's exact form).
+ARG CH_VERSION=26.11
 
 FROM clickhouse/clickhouse-server:${CH_VERSION}-alpine AS builder
 

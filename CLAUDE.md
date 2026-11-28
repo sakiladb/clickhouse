@@ -50,7 +50,7 @@ relationships are documented in comments. This is inherent to the engine and `sq
 *(ClickHouse-specific.)* `Dockerfile` is a two-stage build that **bakes the data directory** into the
 image (postgres-style), so the container is ready to query within seconds of `docker run`. The
 base-image version is parameterized by an `ARG CH_VERSION` (a ClickHouse release, `YY.M`; default =
-newest), which the release workflow sets per build:
+newest, kept equal to `LATEST_VERSION`), which the release workflow sets per build:
 
 1. **`builder` stage** — `FROM clickhouse/clickhouse-server:${CH_VERSION}-alpine`, starts
    `clickhouse-server`, **asserts `SELECT version()` is `${CH_VERSION}.x`** (the build fails
@@ -93,63 +93,188 @@ unit that matters is the release, `YY.M`, so the git tag is `v{YY}.{M}.{x}` and 
 `{{major}}.{{minor}}`: **`v25.8.0` publishes `:25.8`, which runs ClickHouse 25.8.x**. The patch
 (`x`) is sakiladb's own revision of that release.
 
+### Tag policy
+
+Upstream supports a regular release for about three months and an **LTS** release (the `.3` and `.8`
+of each year) for about a year. So this repo publishes **the newest release plus the LTS releases**,
+and nothing else. The policy is two values in **`.github/clickhouse-policy.env`**:
+
+```
+LATEST_VERSION="26.11"
+LTS_VERSIONS="26.8 26.3 25.8 25.3"
+```
+
+| Docker tag | Points at | Moves |
+|------------|-----------|-------|
+| `:YY.M` (`:26.8`) | exactly that ClickHouse release | never (only rebuilt by a re-release) |
+| `:YY` (`:26`) | that year's newest LTS in `LTS_VERSIONS` | at most once a year: `YY.3` (March) → `YY.8` (August) |
+| `:latest` | `LATEST_VERSION` | with each new newest release (about monthly) |
+
+- **Allowed-version gate.** A release whose `YY.M` is neither `LATEST_VERSION` nor in `LTS_VERSIONS`
+  **fails before anything is built or pushed** (`v26.10.0` is rejected once `26.11` is newest). A
+  former newest that isn't an LTS simply stops being publishable; its `:YY.M` tag stays in the
+  registries as it was.
+- **`:YY` is LTS-only.** It is emitted only for the highest entry of that year in `LTS_VERSIONS`
+  (`26.8` for `26`, `25.8` for `25`). `26.3` held `:26` only until `26.8` was listed; re-releasing
+  `26.3` afterwards publishes `:26.3` alone. A non-LTS release never gets `:YY`, even when it is the
+  newest. There is no upstream equivalent (`clickhouse-server:26-alpine` doesn't exist); the year tag
+  is this repo's own "a stable ClickHouse from year YY" for consumers who don't want to chase months.
+- **Patch updates are deliberately not tracked.** A tag changes only when it is re-released: `:26.8`
+  holds whatever `26.8.x` was current at build time. These are test fixtures, so a stable image
+  matters more than upstream's latest patch. Rebuild one on purpose with the republish recipe.
+- **Old LTS entries stay.** Out-of-support LTS releases (`25.8`, `25.3`) remain in `LTS_VERSIONS`
+  and in the registries as frozen fixtures. Removing an entry is a human decision; it only stops
+  that release from being re-released (it deletes nothing).
+
+### How the workflow applies it
+
 - **One release predicate, `IS_RELEASE`:** true only for a *push* of a `v*.*.*` tag. Every
   publishing step (login, image push, `latest`, signing, attestations, README sync) is gated on it.
-  Branch pushes, PRs, and manual `workflow_dispatch` runs are build-only smoke tests — **including a
+  Branch pushes, PRs, and manual `workflow_dispatch` runs are build-only smoke tests, **including a
   manual run against a tag ref**, which would otherwise let a `ch_version` input publish a different
   ClickHouse under the tag's name.
-- The **"Determine ClickHouse version" step** computes the release: on a release, always from the tag
-  (`v25.8.1` → `25.8`); on a build-only run, from the `ch_version` input if given, else the tag (if
-  run against one), else `LATEST_VERSION`. It is validated (`YY.M`, digits only) and passed as
-  `--build-arg CH_VERSION=…`.
-- **`latest`** is never auto-assigned (`flavor: latest=false`); it is emitted only when the release
-  equals **`LATEST_VERSION` as currently set on the default branch**, which the step fetches at run
-  time (and fails closed if it can't). It deliberately does not trust the tagged commit's own copy:
-  re-running an old release whose workflow still names itself as newest must not move `latest`
-  backwards. So tag-push order and re-runs are both irrelevant. Corollary: the `LATEST_VERSION` bump
-  must be **on `master` before** the new tag is pushed, or that release won't get `latest`.
+- The **"Determine ClickHouse version" step** runs `.github/scripts/resolve-version.sh`, which
+  computes the release: on a release, always from the tag (`v25.8.1` → `25.8`); on a build-only run,
+  from the `ch_version` input if given, else the tag (if run against one), else the checked-out
+  `LATEST_VERSION`. It is validated (`YY.M`, digits only) and passed as `--build-arg CH_VERSION=…`.
+  Build-only runs get no `latest` and no `:YY`, are not subject to the gate (a manual run of any
+  `ch_version` builds), and never call the API.
+- On a release the script fetches **`.github/clickhouse-policy.env` from the default branch** at run
+  time (`gh api …/contents/…?ref=<default branch>`), fails closed if either value can't be read or
+  parsed, applies the gate, and sets the `is_latest` and `year_tag` outputs that the metadata step
+  keys on (`flavor: latest=false`; nothing is auto-assigned).
 
-**Which releases to publish:** the newest release, plus the LTS releases (ClickHouse designates the
-`.3` and `.8` releases of each year as LTS), e.g. `26.10`, `26.8`, `26.3`, `25.8`, `25.3`. Upstream
-drops support for non-LTS releases quickly, so intermediate monthlies are not kept current.
+`latest` and `:YY` are deliberately not decided from the tagged commit's own copy of the policy,
+which goes stale as soon as `master` moves on. So for any release whose tagged commit includes this
+workflow, **tag-push order and re-runs are irrelevant**: `latest` and `:YY` follow `master`, and
+republishing an older release can't take either back. Corollary: a policy change must be **on
+`master` before** the new tag is pushed (the recipes below do this), or that release is rejected by
+the gate or misses its tags.
 
-### Recipe: release a new newest ClickHouse (e.g. 26.11)
+The protection lives in the workflow and its script, and a tag push or re-run always executes them
+*as of the tagged commit*. So **release tags must point at a commit that includes this workflow**
+(normally `master` HEAD). A new tag on an older commit runs that commit's old workflow, which decides
+from its own copy (or, before `YY.M` tags, publishes `:25` from `latest-alpine`), and is not
+protected. To republish an old release, tag from `master`, never from the old release's commit.
+
+**Push release tags one at a time, and wait for each Docker run to finish before pushing the next.**
+The workflow's concurrency group is per ref, so runs for two different release tags can overlap. The
+moving tags (`:YY`, `latest`) are decided at the start of a run and pushed at the end, so a slower run
+can push them from a decision that a faster one has since superseded, moving them backwards. Releasing
+serially avoids this; nothing in the workflow enforces it.
+
+`resolve-version.sh` and `clickhouse-policy.sh` are covered by `*_test.sh` next to them (a stub `gh`
+stands in for GitHub); the `Scripts` workflow runs them with `shellcheck`. Locally:
+`bash .github/scripts/resolve-version_test.sh && bash .github/scripts/clickhouse-policy_test.sh`.
+
+> **Why the policy is not in the workflow's `env`:** the weekly bump below pushes with
+> `GITHUB_TOKEN`, which GitHub does not allow to change files under `.github/workflows/`.
+
+### The weekly policy-bump PR
+
+`.github/workflows/clickhouse-policy.yml` runs every Monday at 12:00 UTC (and on demand: Actions ▸
+ClickHouse policy ▸ Run workflow). It reads upstream's release tags (`ClickHouse/ClickHouse`,
+`vA.B.C.D-stable` / `-lts`) and computes:
+
+- `LATEST_VERSION`: the highest `YY.M` with a `-stable` or `-lts` release (never moves backwards);
+- `LTS_VERSIONS`: the current list plus any upstream `-lts` release newer than its newest entry,
+  newest first. **It never removes an entry**, and never re-adds an older one a human dropped.
+
+If either differs from `master` (or the Dockerfile default has drifted from `LATEST_VERSION`), it
+opens **one PR on the fixed branch `bot/clickhouse-policy`** bumping the policy file and the
+Dockerfile's `ARG CH_VERSION` default, or force-updates that PR if it is already open. If nothing
+differs it does nothing, and it never closes anything. It uses only `GITHUB_TOKEN`; no external
+service is involved.
+
+**The build check on that PR.** A PR opened with `GITHUB_TOKEN` does not trigger other workflows, so
+the Docker workflow would not run on it. `workflow_dispatch` is the exception, so the job starts a
+manual run of the Docker workflow against the branch (`gh workflow run docker-publish.yml --ref
+bot/clickhouse-policy`, hence its `actions: write`). That run is build-only like every manual run,
+builds the proposed `LATEST_VERSION`, and shows under the PR's checks because it runs on the branch's
+head commit. It also proves the upstream `clickhouse-server:YY.M-alpine` image exists and loads the
+schema. The job starts it whenever the branch's head commit has no Docker run yet, so a run that
+failed after pushing the branch is made up for the next week. If the check is missing, run that
+command by hand.
+
+**When the PR appears:**
+
+1. Check the Docker build is green (a new ClickHouse release occasionally breaks the schema or data
+   load; fix that on the PR branch or in a separate PR first).
+2. Merge. **Merging publishes nothing**: it is a push to `master`, i.e. build-only.
+3. Run the `git tag … && git push …` commands from the PR body (listed only for versions with no
+   `vYY.M.*` tag yet), **one at a time, waiting for each Docker run to finish**. That is the release.
+4. Do the after-release steps below.
+
+Not acting is safe: the PR just stays open and is updated in place each week. GitHub disables
+scheduled workflows after 60 days without repository activity; re-enable it in the Actions tab.
+
+### Recipe: release a new newest ClickHouse (e.g. 26.12)
+
+Normally: merge the weekly PR, then run the command it gives. By hand:
 
 ```bash
 git switch master && git pull
-# 1. In .github/workflows/docker-publish.yml, bump:  LATEST_VERSION: "26.11"
-# 2. Bump the Dockerfile's `ARG CH_VERSION=26.11` default (local builds).
-git commit -am "clickhouse 26.11 is now the newest"
+# 1. In .github/clickhouse-policy.env, bump:  LATEST_VERSION="26.12"
+# 2. Bump the Dockerfile's `ARG CH_VERSION=26.12` default to match.
+git commit -am "clickhouse 26.12 is now the newest"
 git push origin master                       # build-only smoke test
-git tag v26.11.0 && git push origin v26.11.0 # publishes `26.11` + `latest`
+git tag v26.12.0 && git push origin v26.12.0 # publishes `26.12` + `latest`
 ```
 
-### Recipe: publish or rebuild any release (e.g. 25.8)
+When releasing several versions, push one tag, wait for its Docker run to finish, then push the next
+(see [How the workflow applies it](#how-the-workflow-applies-it)).
+
+Nothing to "demote": the previous newest stops getting `latest` automatically, and (unless it is an
+LTS) can no longer be released at all.
+
+### Recipe: release a new LTS (e.g. 27.3)
+
+A new LTS is usually also the newest release, so it is the recipe above plus one line: add it to the
+front of `LTS_VERSIONS` (`"27.3 26.8 26.3 25.8 25.3"`) in the same commit. Then:
+
+```bash
+git tag v27.3.0 && git push origin v27.3.0   # publishes `27.3` + `27` + `latest`
+```
+
+In August, `v27.8.0` moves `:27` from 27.3 to 27.8. That is the year tag's one move.
+
+### Recipe: republish or rebuild a release (e.g. 26.8)
+
+Only releases the policy allows (the newest and the LTS list) can be republished.
 
 ```bash
 git switch master && git pull
-git tag -l 'v25.8.*'                         # pick the next unused patch
-git tag v25.8.1 && git push origin v25.8.1   # publishes `25.8`; `latest` untouched
+git tag -l 'v26.8.*'                         # pick the next unused patch
+git tag v26.8.1 && git push origin v26.8.1   # publishes `26.8` (+ `26`, as 26's newest LTS); `latest` untouched
 ```
+
+The tag **must** go on `master` HEAD, not on the old release's commit (see above).
 
 To preview without publishing: Actions ▸ Docker ▸ Run workflow ▸ `ch_version = 25.8`, or locally
-`docker build --build-arg CH_VERSION=25.8 .`.
+`docker build --build-arg CH_VERSION=25.8 .`. A manual run never publishes, whatever ref it is run
+against, and may build any ClickHouse release.
 
 After any release: pull the image, confirm `SELECT version()` and the schema (16 tables + 7 views),
-confirm `latest` still points at the newest, and update the README "Available versions" table (and
-Changelog, if user-visible).
+confirm `latest` and the year tag point where the policy says, and update the README "Available
+versions" table (and Changelog, if user-visible).
 
-> **Legacy `:25` tag.** Releases `v25.0.0`–`v25.0.4` predate this scheme: they built from
-> `latest-alpine` and published `:25`, where `25` was a release counter, not a ClickHouse version
-> (the last `:25` actually runs ClickHouse 26.5). `:25` is frozen (no workflow path republishes it)
-> and must stay in the registries until `sq` (`.github/sakila-db.json`, `docs/SAKILA.md`) has moved
-> to `YY.M` tags; then delete it. A new `v25.0.x` tag would try to build the non-existent ClickHouse
-> `25.0` and fail, by design.
+> **Legacy `:25` tag: do not release `v25.8.x` yet.** Releases `v25.0.0`–`v25.0.4` predate this
+> scheme: they built from `latest-alpine` and published `:25`, where `25` was a release counter, not
+> a ClickHouse version (the `:25` in the registries runs ClickHouse 26.5). Under the policy above
+> `:25` means "2025's newest LTS", so **the first `v25.8.x` release will overwrite `:25` with real
+> ClickHouse 25.8**. That is intended, but only **after `sq`** (`.github/sakila-db.json`,
+> `docs/SAKILA.md`) has moved off `:25` to a `YY.M` or current year tag, because it changes the
+> server version under sq's CI. No code guards this; the order is a maintainer responsibility.
+> `v25.3.x` is safe at any time (it publishes `:25.3` only). A new `v25.0.x` tag is rejected by the
+> allowed-version gate.
 
 ## Conventions
 
 - **Credentials:** database / user / password = `sakila` / `sakila` / `p_ssW0rd`.
-- **Tags:** Docker tag is the ClickHouse release, `YY.M` (`25.8`, `26.10`); `latest` on the newest.
-  Git tags are `v{YY}.{M}.{PATCH}` — major.minor is the ClickHouse release, the patch is sakiladb's
-  own revision (`v25.8.0` → `v25.8.1`).
+- **Tags:** Docker tag is the ClickHouse release, `YY.M` (`25.8`, `26.11`); the year tag `YY` on
+  that year's newest LTS; `latest` on the newest. Git tags are `v{YY}.{M}.{PATCH}`: major.minor is
+  the ClickHouse release, the patch is sakiladb's own revision (`v25.8.0` → `v25.8.1`).
+- **Policy file format is strict.** `.github/clickhouse-policy.env` is parsed with `sed`, not
+  sourced: `NAME="value"` at the start of a line. Likewise the Dockerfile's `ARG CH_VERSION=YY.M`
+  line, which the weekly workflow rewrites.
 - **No AI attribution** in commits, tags, PRs, or any other content.
