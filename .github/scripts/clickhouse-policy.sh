@@ -194,7 +194,7 @@ if [ "$changed" = "true" ] && [ -n "${BODY_FILE:-}" ]; then
     echo "### After merging"
     echo
     if [ -n "$release_versions" ]; then
-      echo "Publish the new release(s) by tagging \`master\`:"
+      echo "Publish the new release(s) by tagging \`master\`, one tag at a time, waiting for each Docker run to finish before pushing the next:"
       echo
       echo '```bash'
       echo "git switch master && git pull"

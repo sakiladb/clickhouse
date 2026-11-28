@@ -44,7 +44,6 @@ jobs:
       # may not push changes to .github/workflows/, which is why the policy
       # lives outside it.
       - name: Push the bump branch
-        id: push
         if: ${{ steps.policy.outputs.changed == 'true' }}
         env:
           TITLE: ${{ steps.policy.outputs.title }}
@@ -57,14 +56,11 @@ jobs:
           # Skip the push if the branch already holds exactly this tree (same
           # proposal, default branch unchanged): keeps the existing commit and
           # its build check.
-          pushed=true
           if git fetch origin "$BRANCH" 2>/dev/null && git diff --quiet FETCH_HEAD HEAD; then
-            pushed=false
             echo "Branch ${BRANCH} is already up to date."
           else
             git push --force origin "$BRANCH"
           fi
-          echo "pushed=${pushed}" >> "$GITHUB_OUTPUT"
 
       - name: Open or update the pull request
         if: ${{ steps.policy.outputs.changed == 'true' }}
@@ -88,8 +84,21 @@ jobs:
       # workflow is build-only by construction (IS_RELEASE is false) and, with
       # no ch_version input, builds the branch's LATEST_VERSION. The run is on
       # the branch's head commit, so it shows under the pull request's checks.
+      #
+      # It is started whenever the branch's head commit has no Docker run yet,
+      # not only when this run pushed it: if an earlier run pushed the branch
+      # and then failed before getting here, this run makes up for it.
       - name: Start the Docker build check
-        if: ${{ steps.policy.outputs.changed == 'true' && steps.push.outputs.pushed == 'true' }}
+        if: ${{ steps.policy.outputs.changed == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run docker-publish.yml --ref "$BRANCH"
+        run: |
+          set -euo pipefail
+          sha="$(git ls-remote origin "refs/heads/${BRANCH}" | cut -f1)"
+          [ -n "$sha" ] || { echo "::error::branch ${BRANCH} not found on origin"; exit 1; }
+          runs="$(gh run list --workflow docker-publish.yml --commit "$sha" --json databaseId --jq length)"
+          if [ "$runs" -eq 0 ]; then
+            gh workflow run docker-publish.yml --ref "$BRANCH"
+          else
+            echo "Commit ${sha} already has a Docker run."
+          fi

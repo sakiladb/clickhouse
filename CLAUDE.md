@@ -157,6 +157,12 @@ The protection lives in the workflow and its script, and a tag push or re-run al
 from its own copy (or, before `YY.M` tags, publishes `:25` from `latest-alpine`), and is not
 protected. To republish an old release, tag from `master`, never from the old release's commit.
 
+**Push release tags one at a time, and wait for each Docker run to finish before pushing the next.**
+The workflow's concurrency group is per ref, so runs for two different release tags can overlap. The
+moving tags (`:YY`, `latest`) are decided at the start of a run and pushed at the end, so a slower run
+can push them from a decision that a faster one has since superseded, moving them backwards. Releasing
+serially avoids this; nothing in the workflow enforces it.
+
 `resolve-version.sh` and `clickhouse-policy.sh` are covered by `*_test.sh` next to them (a stub `gh`
 stands in for GitHub); the `Scripts` workflow runs them with `shellcheck`. Locally:
 `bash .github/scripts/resolve-version_test.sh && bash .github/scripts/clickhouse-policy_test.sh`.
@@ -186,7 +192,9 @@ manual run of the Docker workflow against the branch (`gh workflow run docker-pu
 bot/clickhouse-policy`, hence its `actions: write`). That run is build-only like every manual run,
 builds the proposed `LATEST_VERSION`, and shows under the PR's checks because it runs on the branch's
 head commit. It also proves the upstream `clickhouse-server:YY.M-alpine` image exists and loads the
-schema. If the check is missing, run that command by hand.
+schema. The job starts it whenever the branch's head commit has no Docker run yet, so a run that
+failed after pushing the branch is made up for the next week. If the check is missing, run that
+command by hand.
 
 **When the PR appears:**
 
@@ -194,7 +202,7 @@ schema. If the check is missing, run that command by hand.
    load; fix that on the PR branch or in a separate PR first).
 2. Merge. **Merging publishes nothing**: it is a push to `master`, i.e. build-only.
 3. Run the `git tag … && git push …` commands from the PR body (listed only for versions with no
-   `vYY.M.*` tag yet). That is the release.
+   `vYY.M.*` tag yet), **one at a time, waiting for each Docker run to finish**. That is the release.
 4. Do the after-release steps below.
 
 Not acting is safe: the PR just stays open and is updated in place each week. GitHub disables
@@ -212,6 +220,9 @@ git commit -am "clickhouse 26.12 is now the newest"
 git push origin master                       # build-only smoke test
 git tag v26.12.0 && git push origin v26.12.0 # publishes `26.12` + `latest`
 ```
+
+When releasing several versions, push one tag, wait for its Docker run to finish, then push the next
+(see [How the workflow applies it](#how-the-workflow-applies-it)).
 
 Nothing to "demote": the previous newest stops getting `latest` automatically, and (unless it is an
 LTS) can no longer be released at all.
