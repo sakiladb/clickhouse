@@ -264,14 +264,10 @@ After any release: pull the image, confirm `SELECT version()` and the schema (16
 confirm `latest` and the year tag point where the policy says, and update the README "Available
 versions" table (and Changelog, if user-visible).
 
-> **Legacy `:25` tag: do not release `v25.8.x` yet.** Releases `v25.0.0`–`v25.0.4` predate this
-> scheme: they built from `latest-alpine` and published `:25`, where `25` was a release counter, not
-> a ClickHouse version (the `:25` in the registries runs ClickHouse 26.5). Under the policy above
-> `:25` means "2025's newest LTS", so **the first `v25.8.x` release will overwrite `:25` with real
-> ClickHouse 25.8**. That is intended, but only **after `sq`** (`.github/sakila-db.json`,
-> `docs/SAKILA.md`) has moved off `:25` to a `YY.M` or current year tag, because it changes the
-> server version under sq's CI. No code guards this; the order is a maintainer responsibility.
-> `v25.3.x` is safe at any time (it publishes `:25.3` only). A new `v25.0.x` tag is rejected by the
+> **Legacy `:25` tag (history).** Releases `v25.0.0`–`v25.0.4` predate this scheme: they built from
+> `latest-alpine` and published `:25`, where `25` was a release counter, not a ClickHouse version
+> (that `:25` ran ClickHouse 26.5). `v25.8.0` (2026-11-29) replaced it: `:25` is now "2025's newest
+> LTS" and runs ClickHouse 25.8, like every other year tag. A new `v25.0.x` tag is rejected by the
 > allowed-version gate.
 
 ## Conventions

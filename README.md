@@ -103,19 +103,21 @@ deliberately not tracked: a tag is rebuilt only when it is re-released here, so 
 `26.8.x` it was built with. Only the newest release and the LTS releases can be published; a
 non-LTS release stops being updated once a newer one is out.
 
-> [!IMPORTANT]
-> **The `YY.M` and `YY` tags are not published yet.** Planned for the first releases under this
-> scheme: `26.11` (as `latest`), `26.8` (also `26`), `26.3`, `25.8` (also `25`) and `25.3`. Today the
-> registries hold only `latest` and the legacy `25` described below, which are the same image
-> (ClickHouse 26.5). This section will list each version as it is released.
+Published versions:
+
+| Tag | ClickHouse | Also tagged | Git tag |
+|-----|------------|-------------|---------|
+| `26.11` | 26.11 (newest) | `latest` | `v26.11.0` |
+| `26.8` | 26.8 LTS | `26` | `v26.8.1` |
+| `26.3` | 26.3 LTS | | `v26.3.0` |
+| `25.8` | 25.8 LTS | `25` | `v25.8.0` |
+| `25.3` | 25.3 LTS | | `v25.3.0` |
 
 > [!WARNING]
-> **`:25` is a legacy tag today, and it will change.** It predates this scheme: the `25` was the
-> image's own release number, not a ClickHouse version, and the image it points at actually runs
-> ClickHouse 26.5. When ClickHouse 25.8 is released here, `:25` becomes "2025's newest LTS" like
-> every other year tag, and will then run ClickHouse **25.8**. That release is being held until known
-> consumers have moved off `:25`. If you use `:25`, switch to an explicit `YY.M` tag once they are
-> published.
+> **`:25` changed on 2026-11-29.** It used to be a legacy tag whose `25` was the image's own release
+> number, and it ran ClickHouse 26.5. It is now "2025's newest LTS" like every other year tag, and
+> runs ClickHouse **25.8**. If you need a newer ClickHouse, use an explicit `YY.M` tag (`26.8`,
+> `26.11`) or `26`.
 
 Every version is published to both [Docker Hub](https://hub.docker.com/r/sakiladb/clickhouse) and
 [GitHub Container Registry](https://github.com/sakiladb/clickhouse/pkgs/container/clickhouse), is
@@ -134,6 +136,19 @@ opens a pull request when a new release or a new LTS is out: merge it (that publ
 push the tags its description lists. See [CLAUDE.md](./CLAUDE.md) for the full procedure.
 
 ## Changelog
+
+### 2026-11-29
+
+- **First releases under the LTS tag policy**: `26.11` (also `latest`), `26.8` (also `26`), `26.3`,
+  `25.8` (also `25`) and `25.3`. Each runs exactly the ClickHouse release it names.
+- **`:25` now runs ClickHouse 25.8.** The legacy `:25` image (ClickHouse 26.5) has been replaced, as
+  announced; see [Available versions](#available-versions).
+- **`26.8` was rebuilt** (`v26.8.1`). The first build (`v26.8.0`) published a `linux/arm64` image
+  with no `sakila` database; its `linux/amd64` image was fine. The cause was the image build, which
+  could swallow a failed data load when the two platforms were built at once
+  ([#9](https://github.com/sakiladb/clickhouse/pull/9)). The build now fails unless the image
+  contains all 16 tables and 7 views. If you pulled `26.8` or `26` on arm64 before the rebuild, pull
+  again.
 
 ### 2026-11-28
 
