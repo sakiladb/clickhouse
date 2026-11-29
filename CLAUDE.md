@@ -55,7 +55,13 @@ newest, kept equal to `LATEST_VERSION`), which the release workflow sets per bui
 1. **`builder` stage** — `FROM clickhouse/clickhouse-server:${CH_VERSION}-alpine`, starts
    `clickhouse-server`, **asserts `SELECT version()` is `${CH_VERSION}.x`** (the build fails
    otherwise, so a tag can never disagree with the server inside), runs the schema, the data, then
-   the finalize step, flushes, stops, and copies the populated `/var/lib/clickhouse` data tree.
+   the finalize step, **asserts the result is 16 tables + 7 views with data**, stops the server,
+   and copies the populated `/var/lib/clickhouse` data tree. The step is **fail-closed**
+   (`set -eu`; never append `|| true`): any load error fails the build. A multi-platform build runs
+   the step for both platforms at once in a shared network namespace, so the build-time server
+   listens on a **per-architecture port** (`TARGETARCH`) and every client call goes through the
+   step's `ch()` helper, which targets that port. (A swallowed error plus a port clash once
+   published an empty arm64 `:26.8`.)
 2. **final stage** — `FROM` the same base again, copies the baked data tree + the `sakila` user
    config; the base entrypoint starts the server against the pre-loaded data.
 
