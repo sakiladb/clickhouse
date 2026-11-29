@@ -139,6 +139,10 @@ LTS_VERSIONS="26.8 26.3 25.8 25.3"
   Branch pushes, PRs, and manual `workflow_dispatch` runs are build-only smoke tests, **including a
   manual run against a tag ref**, which would otherwise let a `ch_version` input publish a different
   ClickHouse under the tag's name.
+- **The README is the one thing published outside a release.**
+  `.github/workflows/dockerhub-description.yml` syncs `README.md` to the Docker Hub description
+  whenever it changes on `master` (or on a manual run from `master`), so a README fix doesn't wait
+  for the next release. It publishes only the description, never an image.
 - The **"Determine ClickHouse version" step** runs `.github/scripts/resolve-version.sh`, which
   computes the release: on a release, always from the tag (`v25.8.1` → `25.8`); on a build-only run,
   from the `ch_version` input if given, else the tag (if run against one), else the checked-out
