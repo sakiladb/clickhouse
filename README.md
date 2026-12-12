@@ -134,6 +134,8 @@ Which releases may be published, and which get `latest` and the year tag, is set
 release fails without publishing. A weekly workflow compares that file with upstream's releases and
 opens a pull request when a new release or a new LTS is out: merge it (that publishes nothing), then
 push the tags its description lists. See [CLAUDE.md](./CLAUDE.md) for the full procedure.
+Each release also creates its [GitHub Release](https://github.com/sakiladb/clickhouse/releases)
+automatically.
 
 ## Changelog
 

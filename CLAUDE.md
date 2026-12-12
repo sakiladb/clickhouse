@@ -99,6 +99,13 @@ unit that matters is the release, `YY.M`, so the git tag is `v{YY}.{M}.{x}` and 
 `{{major}}.{{minor}}`: **`v25.8.0` publishes `:25.8`, which runs ClickHouse 25.8.x**. The patch
 (`x`) is sakiladb's own revision of that release.
 
+A release also **creates the GitHub Release** for its tag: a separate `release` job (the only job
+with `contents: write`) runs after the build job succeeds. The body names the published image tags,
+the digest and the ClickHouse version, followed by GitHub's generated notes. It gets the "Latest"
+badge only when the image got the `latest` tag (`is_latest`), and passes `--latest=false` otherwise.
+A re-run updates the existing Release instead of failing. If the job fails the run goes red, but the
+image is already published: re-run the failed job.
+
 ### Tag policy
 
 Upstream supports a regular release for about three months and an **LTS** release (the `.3` and `.8`
