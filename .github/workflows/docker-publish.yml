@@ -115,6 +115,11 @@ jobs:
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+        with:
+          # QEMU 10.2.3 drops socket timeouts returned by getsockopt, breaking
+          # ClickHouse's native protocol under ARM64 emulation. Use 10.2.1 until
+          # binfmt ships the upstream fix (QEMU commit c49e2aa44a0e).
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.1-65
 
       - name: Setup Docker buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
