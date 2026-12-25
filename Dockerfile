@@ -6,7 +6,7 @@
 # v25.8.0 -> 25.8). The default is the newest release, for convenient local
 # `docker build`; it follows LATEST_VERSION in .github/clickhouse-policy.env
 # (the weekly policy workflow bumps both, so keep this line's exact form).
-ARG CH_VERSION=26.11
+ARG CH_VERSION=26.12
 
 FROM clickhouse/clickhouse-server:${CH_VERSION}-alpine AS builder
 
