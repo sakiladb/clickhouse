@@ -107,7 +107,8 @@ Published versions:
 
 | Tag | ClickHouse | Also tagged | Git tag |
 |-----|------------|-------------|---------|
-| `26.11` | 26.11 (newest) | `latest` | `v26.11.0` |
+| `26.12` | 26.12 (newest) | `latest` | [`v26.12.0`](https://github.com/sakiladb/clickhouse/releases/tag/v26.12.0) |
+| `26.11` | 26.11 | | `v26.11.0` |
 | `26.8` | 26.8 LTS | `26` | `v26.8.1` |
 | `26.3` | 26.3 LTS | | `v26.3.0` |
 | `25.8` | 25.8 LTS | `25` | `v25.8.0` |
@@ -117,7 +118,7 @@ Published versions:
 > **`:25` changed on 2026-11-29.** It used to be a legacy tag whose `25` was the image's own release
 > number, and it ran ClickHouse 26.5. It is now "2025's newest LTS" like every other year tag, and
 > runs ClickHouse **25.8**. If you need a newer ClickHouse, use an explicit `YY.M` tag (`26.8`,
-> `26.11`) or `26`.
+> `26.12`) or `26`.
 
 Every version is published to both [Docker Hub](https://hub.docker.com/r/sakiladb/clickhouse) and
 [GitHub Container Registry](https://github.com/sakiladb/clickhouse/pkgs/container/clickhouse), is
@@ -138,6 +139,10 @@ Each release also creates its [GitHub Release](https://github.com/sakiladb/click
 automatically.
 
 ## Changelog
+
+### 2026-12-25
+
+- **ClickHouse 26.12** (`v26.12.0`) was published as `26.12` and `latest`.
 
 ### 2026-11-29
 
