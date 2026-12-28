@@ -166,6 +166,25 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ steps.chver.outputs.is_latest == 'true' }}
             type=raw,value=${{ steps.chver.outputs.year_tag }},enable=${{ steps.chver.outputs.year_tag != '' }}
+
+      # Connect to the image from outside its container, before anything is
+      # pushed. The HEALTHCHECK can't stand in for this: it runs inside. A
+      # multi-platform build can't be loaded into Docker, so this builds the
+      # runner's own platform first. The next step reuses its layers.
+      - name: Build Docker image for the smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          build-args: |
+            CH_VERSION=${{ steps.chver.outputs.version }}
+          load: true
+          tags: sakiladb-clickhouse:smoke-test
+          platforms: linux/amd64
+          cache-from: type=gha
+
+      - name: Smoke test
+        run: bash .github/scripts/smoke-test.sh sakiladb-clickhouse:smoke-test
+
       # Build and push Docker image with Buildx (don't push on PR)
       # https://github.com/docker/build-push-action
       - name: Build and push Docker image

@@ -102,6 +102,9 @@ COPY --from=builder /var/lib/clickhouse /var/lib/clickhouse
 # Copy users configuration from builder
 COPY --from=builder /etc/clickhouse-server/users.d/sakila_users.xml /etc/clickhouse-server/users.d/
 
+# Accept connections from outside the container. .github/scripts/smoke-test.sh checks it.
+COPY ./listen.xml /etc/clickhouse-server/config.d/sakila_listen.xml
+
 # Expose ports: 8123 (HTTP), 9000 (native protocol)
 EXPOSE 8123 9000
 

@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<clickhouse>
+    <!--
+        Listen on all addresses, so that clients outside the container can connect.
+
+        Since ClickHouse 26.12, the entrypoint of the base image has the server listen on
+        all addresses only if the `default` user has a password. In this image it has none
+        (see users.xml), so the server would listen only on localhost.
+    -->
+    <listen_host>::</listen_host>
+    <listen_host>0.0.0.0</listen_host>
+    <!-- Not an error if the container has no IPv6. -->
+    <listen_try>1</listen_try>
+</clickhouse>
