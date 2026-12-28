@@ -71,6 +71,7 @@ newest, kept equal to `LATEST_VERSION`), which the release workflow sets per bui
 | `2-clickhouse-sakila-data.sql` | Data (`INSERT … VALUES`, positional — do not reorder columns). |
 | `3-clickhouse-sakila-finalize.sql` | Populate `film_text` from `film` (must run **after** the data load). |
 | `users.xml` | Creates the `sakila` user (`p_ssW0rd`). |
+| `listen.xml` | Has the server listen on all addresses (see [Readiness](#readiness-healthcheck)). |
 
 > `convert_data.py` regenerates the data file from the MySQL Sakila dump (only needed if the data
 > itself must change).
@@ -81,6 +82,13 @@ The final stage declares a `HEALTHCHECK` that runs `clickhouse-client --query "S
 native protocol, so the container reports `healthy` once it is serving. (The image's embedded config
 does not serve the HTTP interface on localhost, so the probe uses the native client rather than HTTP
 `/ping`.)
+
+The probe runs inside the container, so `healthy` doesn't prove that the published ports work. Since
+26.12, the base image's entrypoint has the server listen only on localhost if the `default` user has
+no password, as in this image. `v26.12.0` was published like that: healthy, but unreachable.
+`listen.xml` makes the server listen on all addresses, and `.github/scripts/smoke-test.sh` connects
+from outside the container. The Docker workflow runs it before anything is pushed. Locally:
+`docker build -t sakila-ch . && bash .github/scripts/smoke-test.sh sakila-ch`.
 
 > **Family convention:** every `sakiladb` image declares a `HEALTHCHECK` using its engine's native
 > probe; the readiness *contract* (`healthy` = ready to serve) is uniform.
