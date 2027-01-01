@@ -107,7 +107,7 @@ Published versions:
 
 | Tag | ClickHouse | Also tagged | Git tag |
 |-----|------------|-------------|---------|
-| `26.12` | 26.12 (newest) | `latest` | [`v26.12.0`](https://github.com/sakiladb/clickhouse/releases/tag/v26.12.0) |
+| `26.12` | 26.12 (newest) | `latest` | [`v26.12.1`](https://github.com/sakiladb/clickhouse/releases/tag/v26.12.1) |
 | `26.11` | 26.11 | | `v26.11.0` |
 | `26.8` | 26.8 LTS | `26` | `v26.8.1` |
 | `26.3` | 26.3 LTS | | `v26.3.0` |
